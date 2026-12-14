@@ -1,5 +1,7 @@
 # Générateur de contrats freelance
 
+Comment fonctionne l'outil : [article en français](https://www.custom-digital-services.com/blog/generateur-contrats-clauses-docx-navigateur/?utm_source=github&utm_medium=readme&utm_campaign=contrats-freelance) · How it works: [English article](https://www.custom-digital-services.com/en-us/blog/generateur-contrats-clauses-docx-navigateur/?utm_source=github&utm_medium=readme&utm_campaign=contrats-freelance)
+
 Générateur de **CGV**, **contrats de prestation de services** et **NDA** (accords de
 confidentialité) conformes au droit français, pour les relations **entre professionnels
 (B2B)**. Un seul fichier HTML, **100 % local, hors-ligne, sans compte et sans envoi de
