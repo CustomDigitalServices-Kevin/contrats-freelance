@@ -44,19 +44,60 @@ function tvaMention(profile) {
     : "TVA en sus au taux légal en vigueur au jour de la facturation";
 }
 
-function tribunalCompetent(profile) {
+var commercialPartiesOption = {
+  id: "commercialParties",
+  label: "Les deux parties sont-elles commerçantes (ou sociétés commerciales) ?",
+  help: "Are both parties traders or commercial companies?",
+  type: "choice",
+  default: "no",
+  choices: [
+    { id: "no", label: "Non ou ne sait pas / No or unsure" },
+    { id: "yes", label: "Oui / Yes" }
+  ],
+  risky: false,
+  warning: null
+};
+
+function jurisdiction(data) {
+  if (!data.options || data.options.commercialParties !== "yes") {
+    return "le litige est porté devant la juridiction compétente selon les règles de droit commun.";
+  }
+  return "compétence exclusive est attribuée au " + tribunalCompetent(data.profile, data.today) +
+    ", y compris en cas de pluralité de défendeurs ou d'appel en garantie.";
+}
+
+function tribunalCompetent(profile, today) {
   var ville =
     profile.villeTribunal && String(profile.villeTribunal).trim() !== ""
-      ? String(profile.villeTribunal).trim()
+      ? String(profile.villeTribunal).trim().replace(/\s+/g, " ").replace(/[\u2010\u2011]/g, "-")
       : null;
+  var year = Number(String(today).slice(-4));
+  var cities = ["avignon", "auxerre", "le havre", "le mans", "limoges", "lyon",
+    "marseille", "nancy", "nanterre", "paris", "saint-brieuc", "versailles"];
+  if (ville && year >= 2025 && year <= 2028 && cities.includes(ville.toLowerCase())) {
+    return "tribunal des activités économiques de " + ville;
+  }
   return ville
     ? "tribunal de commerce de " + ville
     : "tribunal de commerce du siège du Prestataire";
 }
 
+function documentText(text) {
+  return String(text).replace(/\u2014/g, "·");
+}
+
+function providerName(profile) {
+  var name = documentText(profile.nom || "").trim();
+  if (!name || (profile.statut !== "micro" && profile.statut !== "ei")) return name;
+  name = name.replace(/\s*·\s*EI(?=\s*·|$)/i, "");
+  var civilName = name.split("·", 1)[0].trim();
+  if (!civilName || /\bEI\b/i.test(civilName) || /\bentrepreneur\s+individuel\b/i.test(name)) return name;
+  return civilName + " EI" + name.slice(civilName.length);
+}
+
 function prestataireIdentite(profile) {
   return (
-    profile.nom +
+    providerName(profile) +
     ", " +
     statutLabel(profile.statut) +
     ", immatriculé sous le numéro SIREN " +
@@ -77,16 +118,63 @@ function clientIdentite(client) {
 function footerCommun(profile, today) {
   return [
     "Document réservé aux relations entre professionnels (B2B), à l'exclusion de toute relation avec un consommateur.",
-    profile.nom +
-      " — " +
+    providerName(profile) +
+      " · " +
       statutLabel(profile.statut) +
-      " — SIREN " +
+      " · SIREN " +
       formatSiren(profile.siren) +
-      " — " +
+      " · " +
       profile.adresse,
-    "Contact : " + profile.email + (profile.telephone ? " — " + profile.telephone : ""),
+    "Contact : " + profile.email + (profile.telephone ? " · " + profile.telephone : ""),
     "Document établi le " + today + "."
   ];
+}
+
+var mandatoryProtections = ", sans préjudice des dispositions d'ordre public applicables, notamment celles que l'article L221-3 du code de la consommation étend aux professionnels employant cinq salariés au plus.";
+
+var paymentModeOption = {
+  id: "paymentMode",
+  label: "Échéance / Payment terms",
+  type: "choice",
+  default: "issue",
+  choices: [
+    { id: "issue", label: "Après émission / From issue" },
+    { id: "periodic", label: "Facture périodique / Periodic invoice" },
+    { id: "monthEnd", label: "45 jours fin de mois / 45 days, month end" }
+  ],
+  help: "Fin de mois : ajoutez 45 jours à la date d'émission, puis retenez le dernier jour du mois obtenu. / Month end: add 45 days to the issue date, then use the last day of that month.",
+  risky: false,
+  warning: null
+};
+var paymentDelayOption = {
+  id: "delaiPaiement",
+  label: "Délai de paiement (jours) / Payment period (days)",
+  help: "Après émission de la facture, 60 jours maximum, ou 45 pour une facture périodique (art. L441-10 du code de commerce). / Up to 60 days from issue, or 45 for periodic invoices.",
+  type: "number",
+  default: 30,
+  risky: false,
+  warning: null
+};
+
+function paymentLimit(options) {
+  return options.paymentMode === "periodic" ? 45 : 60;
+}
+
+function paymentError(options) {
+  if (options.paymentMode === "monthEnd" || options.delaiPaiement == null) return "";
+  var days = Number(options.delaiPaiement);
+  var limit = paymentLimit(options);
+  if (options.delaiPaiement !== "" && Number.isInteger(days) && days >= 0 && days <= limit) return "";
+  return "Délai de paiement invalide. Saisissez de 0 à " + limit + " jours après la date d'émission de la facture (art. L441-10). / Invalid payment period. Enter 0 to " + limit + " days from the invoice date.";
+}
+
+function paymentTerms(options) {
+  var error = paymentError(options);
+  if (error) throw new RangeError(error);
+  if (options.paymentMode === "monthEnd") return "les factures sont payables à 45 jours fin de mois (article L441-10 du code de commerce). Pour calculer l'échéance, les parties ajoutent 45 jours à la date d'émission de la facture et retiennent le dernier jour du mois ainsi obtenu.";
+  var days = options.delaiPaiement != null ? options.delaiPaiement : paymentDelayOption.default;
+  var invoices = options.paymentMode === "periodic" ? "les factures périodiques" : "les factures";
+  return invoices + " sont payables à " + days + " jours à compter de leur date d'émission, conformément à l'article L441-10 du code de commerce.";
 }
 
 function escompteMention(fields) {
@@ -148,12 +236,12 @@ function assembleDocument(title, subtitle, entries, customClauses, footerMention
   var sections = list.map(function (entry, i) {
     return {
       clauseId: entry.clauseId,
-      heading: "Article " + (i + 1) + " - " + entry.heading,
-      paragraphs: entry.paragraphs
+      heading: "Article " + (i + 1) + " - " + documentText(entry.heading),
+      paragraphs: entry.paragraphs.map(documentText)
     };
   });
 
-  return { title: title, subtitle: subtitle, sections: sections, footerMentions: footerMentions };
+  return { title: title, subtitle: subtitle, sections: sections, footerMentions: footerMentions.map(documentText) };
 }
 
 // ---------------------------------------------------------------------------
@@ -171,7 +259,7 @@ var cgvClausesCatalog = [
     default: true,
     risky: false,
     warning: null,
-    help: "Mention obligatoire (art. L441-1) : inclut désormais les conditions d'escompte."
+    help: "Conditions de règlement des CGV (art. L441-1), plafonds des délais (art. L441-10). / General terms of sale (L441-1), payment limits (L441-10)."
   },
   {
     id: "penalites",
@@ -252,15 +340,9 @@ var cgvDocument = {
   ],
   clauses: cgvClausesCatalog,
   options: [
-    {
-      id: "delaiPaiement",
-      label: "Délai de paiement (jours)",
-      help: "Délai à compter de la date d'émission de la facture, conformément à l'article L441-1 du code de commerce.",
-      type: "number",
-      default: 30,
-      risky: false,
-      warning: null
-    },
+    commercialPartiesOption,
+    paymentModeOption,
+    paymentDelayOption,
     {
       id: "tauxPenalites",
       label: "Taux des pénalités de retard",
@@ -291,7 +373,6 @@ var cgvDocument = {
     var dataClauses = data.clauses;
     var today = data.today;
 
-    var delaiPaiement = options.delaiPaiement != null ? options.delaiPaiement : 30;
     var tauxPenalitesTexte =
       options.tauxPenalites === "legal3x"
         ? "trois fois le taux d'intérêt légal en vigueur"
@@ -299,7 +380,6 @@ var cgvDocument = {
     var tauxAcompte = options.tauxAcompte != null ? options.tauxAcompte : 30;
     var plafondOn = isClauseOn(cgvClausesCatalog, "plafondResponsabilite", dataClauses);
     var prixMention = tvaMention(profile);
-    var tribunal = tribunalCompetent(profile);
 
     var entries = [
       {
@@ -308,7 +388,7 @@ var cgvDocument = {
         paragraphs: [
           "Les présentes conditions générales de vente (ci-après « les CGV ») régissent exclusivement les relations commerciales entre " +
             prestataireIdentite(profile) +
-            " (ci-après « le Prestataire ») et tout client agissant en qualité de professionnel (ci-après « le Client »). Le présent document est réservé aux relations entre professionnels (B2B) et exclut toute application des dispositions protectrices du droit de la consommation.",
+            " (ci-après « le Prestataire ») et tout client agissant en qualité de professionnel (ci-après « le Client »). Le présent document est réservé aux relations entre professionnels (B2B)" + mandatoryProtections,
           "Toute prestation commandée auprès du Prestataire implique l'adhésion sans réserve du Client aux présentes CGV, qui prévalent sur tout document émanant du Client, notamment ses conditions générales d'achat, sauf dérogation expresse et écrite préalable du Prestataire."
         ]
       },
@@ -358,9 +438,7 @@ var cgvDocument = {
       clauseId: "conditionsReglement",
       heading: "Conditions de règlement",
       paragraphs: [
-        "Sauf stipulation contraire du devis, les factures sont payables à " +
-          delaiPaiement +
-          " jours à compter de leur date d'émission, conformément à l'article L441-1 du code de commerce.",
+        "Sauf stipulation contraire du devis, " + paymentTerms(options),
         escompteMention(fields),
         "Le règlement s'effectue par virement bancaire aux coordonnées communiquées par le Prestataire, ou par tout autre moyen de paiement convenu entre les parties."
       ]
@@ -466,9 +544,7 @@ var cgvDocument = {
       clauseId: "droitApplicable",
       heading: "Droit applicable et juridiction",
       paragraphs: [
-        "Les présentes CGV sont soumises au droit français. En cas de litige né de leur interprétation ou de leur exécution, et à défaut de résolution amiable, compétence exclusive est attribuée au " +
-          tribunal +
-          ", y compris en cas de pluralité de défendeurs ou d'appel en garantie."
+        "Les présentes CGV sont soumises au droit français. En cas de litige né de leur interprétation ou de leur exécution, et à défaut de résolution amiable, " + jurisdiction(data)
       ]
     });
 
@@ -506,7 +582,7 @@ var prestationClausesCatalog = [
     default: true,
     risky: false,
     warning: null,
-    help: "Mention obligatoire (art. L441-1) : inclut désormais les conditions d'escompte."
+    help: "Le délai de paiement est plafonné par l'article L441-10 du code de commerce. / Article L441-10 limits the payment period."
   },
   {
     id: "acompte",
@@ -663,7 +739,7 @@ var prestationDocument = {
   fields: [
     {
       id: "objet",
-      label: "Objet de la mission",
+      label: "Objet de la mission / Scope of work",
       type: "textarea",
       placeholder: "Décrivez la nature de la mission confiée au Prestataire",
       required: true,
@@ -679,11 +755,11 @@ var prestationDocument = {
     },
     {
       id: "prix",
-      label: "Prix de la prestation (HT)",
+      label: "Prix de la prestation (HT) / Price excluding VAT",
       type: "number",
       placeholder: "Montant en euros",
       required: true,
-      help: "Montant hors taxes, hors modalité de facturation précisée à l'étape suivante"
+      help: "Prix requis à l'export si vous utilisez le modèle de l'article « Prix et paiement ». / A price is required to export the default payment article."
     },
     {
       id: "escompte",
@@ -696,6 +772,7 @@ var prestationDocument = {
   ],
   clauses: prestationClausesCatalog,
   options: [
+    commercialPartiesOption,
     {
       id: "modaliteFacturation",
       label: "Modalité de facturation",
@@ -709,15 +786,8 @@ var prestationDocument = {
       risky: false,
       warning: null
     },
-    {
-      id: "delaiPaiement",
-      label: "Délai de paiement (jours)",
-      help: "Délai à compter de la date d'émission de la facture.",
-      type: "number",
-      default: 30,
-      risky: false,
-      warning: null
-    },
+    paymentModeOption,
+    paymentDelayOption,
     {
       id: "preavisResiliation",
       label: "Préavis de résiliation (jours)",
@@ -770,7 +840,6 @@ var prestationDocument = {
       options.modaliteFacturation === "regie"
         ? "en régie, sur la base du temps effectivement passé"
         : "au forfait, pour un montant global et forfaitaire";
-    var delaiPaiement = options.delaiPaiement != null ? options.delaiPaiement : 30;
     var preavis = options.preavisResiliation != null ? options.preavisResiliation : 30;
     var tauxAcompte = options.tauxAcompte != null ? options.tauxAcompte : 30;
     var montantPenaliteRetard = options.montantPenaliteRetard != null ? options.montantPenaliteRetard : 50;
@@ -779,7 +848,6 @@ var prestationDocument = {
     var nonSollicitationOn = isClauseOn(prestationClausesCatalog, "nonSollicitation", dataClauses);
     var exclusiviteOn = isClauseOn(prestationClausesCatalog, "exclusivite", dataClauses);
     var horairesOn = isClauseOn(prestationClausesCatalog, "horairesImposes", dataClauses);
-    var tribunal = tribunalCompetent(profile);
 
     var independanceParagraphs = [
       "Le Prestataire exécute sa mission en toute indépendance, sans lien de subordination avec le Client. Il organise librement son travail, détermine ses méthodes et ses outils de travail, et n'est soumis à aucune directive contraignante ni à aucun contrôle permanent du Client quant aux modalités d'exécution de sa prestation.",
@@ -806,7 +874,7 @@ var prestationDocument = {
             " (ci-après « le Prestataire »), et " +
             clientIdentite(client) +
             " (ci-après « le Client »).",
-          "Le présent Contrat est réservé aux relations entre professionnels (B2B) et exclut toute application des dispositions protectrices du droit de la consommation."
+          "Le présent Contrat est réservé aux relations entre professionnels (B2B)" + mandatoryProtections
         ]
       },
       {
@@ -869,9 +937,7 @@ var prestationDocument = {
           " euros hors taxes. " +
           tvaMention(profile) +
           ".",
-        "Sauf stipulation contraire, les factures sont payables à " +
-          delaiPaiement +
-          " jours à compter de leur date d'émission, conformément à l'article L441-1 du code de commerce.",
+        "Sauf stipulation contraire, " + paymentTerms(options),
         escompteMention(fields)
       ]
     });
@@ -1060,9 +1126,7 @@ var prestationDocument = {
       clauseId: "droitApplicable",
       heading: "Droit applicable et juridiction",
       paragraphs: [
-        "Le présent Contrat est soumis au droit français. En cas de litige né de son interprétation ou de son exécution, et à défaut de résolution amiable, compétence exclusive est attribuée au " +
-          tribunal +
-          ", y compris en cas de pluralité de défendeurs ou d'appel en garantie."
+        "Le présent Contrat est soumis au droit français. En cas de litige né de son interprétation ou de son exécution, et à défaut de résolution amiable, " + jurisdiction(data)
       ]
     });
 
@@ -1089,7 +1153,7 @@ var ndaClausesCatalog = [
     default: false,
     risky: false,
     warning: null,
-    help: "Si désactivé, seule la Partie Divulgatrice communique des informations confidentielles à la Partie Réceptrice (accord unilatéral). Contrôle le contenu de l'article Parties, toujours présent."
+    help: "Cette option change les rôles dans le modèle de l’article « Parties ». / This option changes the roles in the default Parties article."
   },
   { id: "definition", label: "Définition des informations confidentielles", core: true, default: true, risky: false, warning: null, help: null },
   { id: "exclusions", label: "Exclusions", core: true, default: true, risky: false, warning: null, help: null },
@@ -1143,7 +1207,7 @@ var ndaDocument = {
   fields: [
     {
       id: "finalite",
-      label: "Finalité / projet concerné par la confidentialité",
+      label: "Finalité / projet concerné par la confidentialité / Purpose or project covered by the NDA",
       type: "textarea",
       placeholder: "Décrivez le projet ou la relation d'affaires justifiant l'échange d'informations confidentielles",
       required: true,
@@ -1152,6 +1216,7 @@ var ndaDocument = {
   ],
   clauses: ndaClausesCatalog,
   options: [
+    commercialPartiesOption,
     {
       id: "dureeConfidentialite",
       label: "Durée de l'obligation de confidentialité (années)",
@@ -1183,7 +1248,6 @@ var ndaDocument = {
     var reciproque = isClauseOn(ndaClausesCatalog, "reciproque", dataClauses);
     var duree = options.dureeConfidentialite != null ? options.dureeConfidentialite : 5;
     var montantPenaliteNda = options.montantPenaliteNda != null ? options.montantPenaliteNda : 5000;
-    var tribunal = tribunalCompetent(profile);
 
     var partiesParagraphs = reciproque
       ? [
@@ -1311,9 +1375,7 @@ var ndaDocument = {
       clauseId: "droitApplicable",
       heading: "Droit applicable et juridiction",
       paragraphs: [
-        "Le présent Accord est soumis au droit français. En cas de litige né de son interprétation ou de son exécution, et à défaut de résolution amiable, compétence exclusive est attribuée au " +
-          tribunal +
-          ", y compris en cas de pluralité de défendeurs ou d'appel en garantie."
+        "Le présent Accord est soumis au droit français. En cas de litige né de son interprétation ou de son exécution, et à défaut de résolution amiable, " + jurisdiction(data)
       ]
     });
 
@@ -1333,6 +1395,10 @@ var ndaDocument = {
 
 window.CONTRATS_TEMPLATES = {
   version: "2.0.0",
+  documentText: documentText,
+  providerName: providerName,
+  paymentError: paymentError,
+  paymentLimit: paymentLimit,
   disclaimer:
     "Ce document est un modèle type à personnaliser, fourni à titre informatif. Il ne constitue pas une consultation juridique et ne remplace pas l'avis d'un avocat pour votre situation particulière.",
   documents: {

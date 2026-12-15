@@ -3,9 +3,9 @@
 Comment fonctionne l'outil : [article en français](https://www.custom-digital-services.com/blog/generateur-contrats-clauses-docx-navigateur/?utm_source=github&utm_medium=readme&utm_campaign=contrats-freelance) · How it works: [English article](https://www.custom-digital-services.com/en-us/blog/generateur-contrats-clauses-docx-navigateur/?utm_source=github&utm_medium=readme&utm_campaign=contrats-freelance)
 
 Générateur de **CGV**, **contrats de prestation de services** et **NDA** (accords de
-confidentialité) conformes au droit français, pour les relations **entre professionnels
-(B2B)**. Un seul fichier HTML, **100 % local, hors-ligne, sans compte et sans envoi de
-données sur Internet**.
+confidentialité) en droit français, pour les relations **entre professionnels
+(B2B)**. Trois fichiers à conserver ensemble, **100 % local, hors ligne, sans compte et sans envoi de
+données saisies sur Internet**.
 
 > Renseigne ton profil une seule fois, choisis un document, personnalise les
 > coordonnées du client et les clauses, imprime en PDF ou télécharge en DOCX.
@@ -14,24 +14,37 @@ Convient à toute entreprise prestataire de services B2B, pas uniquement aux fre
 micro-entrepreneur, EI, EURL, SASU ou toute autre société qui facture des prestations à
 d'autres professionnels peut l'utiliser.
 
-## En 3 clics
+## En 3 étapes
 
 1. **Mon profil** : nom / raison sociale, statut, SIREN, adresse, franchise en base de
    TVA, ville du tribunal compétent, logo (optionnel, avec couleur d'accent extraite
    automatiquement). Enregistré dans le navigateur, à remplir une fois.
 2. **Document + client** : choisis CGV, contrat de prestation ou NDA, puis renseigne les
-   coordonnées du client et les informations propres au document (objet, durée, prix…).
-3. **Clauses** : ajuste les options (facturation, sous-traitance, non-sollicitation,
-   exclusivité…) avec des valeurs sûres pré-sélectionnées, puis imprime en PDF ou
+   coordonnées du client et les champs marqués d'un astérisque. Le premier brouillon
+   d'un nouveau type reprend le client, le modèle visuel et la couleur. Les brouillons
+   restent ensuite séparés. Le profil reste commun.
+3. **Clauses** : précise si les deux parties sont commerçantes. Par défaut, le modèle
+   retient les règles de droit commun. Ajuste les options, puis imprime en PDF ou
    télécharge en DOCX.
+
+Un article personnalisé conserve ton texte, même si tu changes ensuite les champs
+ou les options. Relis chaque article signalé avant d'exporter. « Rétablir le modèle »
+remplace ton texte par celui du modèle à jour. Le prix de la prestation est requis
+à l'export uniquement si « Prix et paiement » utilise le modèle.
+
+Dans les modèles de CGV et de prestation, le délai est limité à 60 jours après émission de la
+facture, ou 45 jours pour une facture périodique. L'option distincte « 45 jours fin
+de mois » ajoute 45 jours à la date d'émission puis retient le dernier jour du mois
+obtenu. Si tu as personnalisé l'article de règlement, un dépassement dans les paramètres
+déclenche un avis sans bloquer l'export. Voir [les délais de paiement entre professionnels](https://entreprendre.service-public.gouv.fr/vosdroits/F23211).
 
 ## Pourquoi cet outil
 
 - **Gratuit et sans compte.** Aucune limite, aucun filigrane, aucune clé API.
-- **Privé.** Rien n'est envoyé sur un serveur : tout se passe dans le navigateur
+- **Privé.** Les données du contrat restent dans le navigateur
   (RGPD by design).
-- **Hors-ligne.** Un seul fichier `index.html`, ça marche sans connexion.
-- **Conforme droit FR**, sourcé (voir tableau ci-dessous), pas deviné.
+- **Hors ligne.** Garde `index.html`, `clauses.js` et `docx.min.js` dans le même dossier.
+- **Droit français.** Les principales références figurent dans le tableau ci-dessous.
 - **Open source**, double licence (code MIT + contenu des clauses CC BY 4.0).
 
 ## Documents disponibles
@@ -52,7 +65,8 @@ pour un client particulier n'apporte pas les protections légales requises dans 
 
 | Mention | Base légale |
 |---|---|
-| Conditions de règlement (délais de paiement) | art. L441-1 code de commerce |
+| Conditions de règlement des CGV | art. L441-1 code de commerce |
+| Plafonds des délais de paiement | art. L441-10 code de commerce |
 | Taux des pénalités de retard | art. L441-10 code de commerce |
 | Indemnité forfaitaire de recouvrement (40 €) | art. L441-10 / D441-5 code de commerce |
 | Barème des prix unitaires ou méthode de calcul | art. L441-1 code de commerce |
@@ -78,9 +92,10 @@ bpifrance-creation / service-public.
 
 ## Vie privée
 
-Aucune donnée saisie (profil, client, clauses) ne quitte ton navigateur. Aucune requête
-réseau au runtime, aucun compte, aucun cookie de suivi. La persistance se fait uniquement
-via le `localStorage` de ton navigateur.
+La génération et les exports fonctionnent hors ligne, sans compte ni cookie de suivi.
+Le profil, les coordonnées du client et les clauses restent dans le `localStorage` du navigateur.
+Le lien d'aide « Service Public » ouvre un site externe si tu cliques dessus.
+Aucune donnée du brouillon n'est transmise à ce site.
 
 ## Prérequis
 
@@ -88,8 +103,8 @@ Un navigateur moderne (Chrome, Edge, Firefox ou Safari récent). Rien d'autre à
 
 ## Installation
 
-1. **Le plus simple** : télécharger le fichier [`index.html`](index.html) (bouton « Raw »
-   puis enregistrer), puis double-cliquer dessus.
+1. **Télécharger les fichiers** [`index.html`](index.html), [`clauses.js`](clauses.js)
+   et [`docx.min.js`](docx.min.js) dans le même dossier, puis ouvrir `index.html`.
 2. **Télécharger le ZIP** : bouton vert *Code* → *Download ZIP*, décompresser,
    double-cliquer sur `index.html`.
 3. **Cloner** :
@@ -99,11 +114,29 @@ Un navigateur moderne (Chrome, Edge, Firefox ou Safari récent). Rien d'autre à
    # puis ouvrir index.html dans le navigateur
    ```
 
+## English quick start
+
+Save `index.html`, `clauses.js` and `docx.min.js` in the same folder and open `index.html`
+in a browser. Generation and exports work offline.
+The Service Public help link opens an external site when clicked. It sends no draft data.
+Each document type has its own draft and shares the provider profile. A new draft copies
+the current client, layout and color. The template uses ordinary jurisdiction rules
+unless both parties are confirmed as traders.
+
+Customized articles keep your exact wording when fields or options change. Review the
+flagged articles before export or select “Restore template” to replace your edits.
+The service price is required at export only when using the default payment article.
+
+For general terms and service agreements, enter up to 60 days from the invoice date
+or 45 days for periodic invoices. The separate month-end option adds 45 days to the
+issue date and uses the last day of the resulting month. If you customize the payment
+article, an excessive delay in settings triggers a warning without blocking export.
+
 ## Export DOCX
 
 Le bouton **Télécharger DOCX** s'appuie sur la librairie
 [dolanmiu/docx](https://github.com/dolanmiu/docx) (MIT), vendorée localement dans
-`docx.min.js` (aucun CDN, zéro requête réseau au runtime). Si ce fichier venait à
+`docx.min.js` (aucun CDN, export hors ligne). Si ce fichier venait à
 manquer, le bouton affiche un message clair au lieu de générer un faux fichier.
 
 - **Version vendorée** : `docx` v9.7.1 (registre npm officiel, `npm view docx version`
@@ -119,6 +152,8 @@ manquer, le bouton affiche un message clair au lieu de générer un faux fichier
   justifiés, mentions de bas de page + disclaimer en fin de document).
 - Nom de fichier téléchargé : `<document>-<raison-sociale-client>-<date>.docx`
   (ex. `cgv-client-test-sarl-2026-07-18.docx`).
+
+Avec `@playwright/test` et Chromium déjà disponibles, lance les parcours depuis la racine du dépôt avec `playwright test e2e/contrats.spec.mjs --browser=chromium`.
 
 ## Licence
 
