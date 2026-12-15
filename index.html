@@ -206,6 +206,8 @@
     cursor: pointer;
   }
   .doc-card.active { border-color: var(--accent); background: var(--accent-soft); }
+  .doc-card:focus-within { outline: 2px solid var(--accent); }
+  .doc-card input { margin: 0 6px 0 0; accent-color: var(--accent); }
   .doc-card .label { font-weight: 600; font-size: 13.5px; }
   .doc-card .description { font-size: 12px; color: var(--muted); }
 
@@ -221,6 +223,8 @@
   }
   .option-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .option-head .label { font-weight: 600; font-size: 13px; }
+  .option-head select { width: auto; max-width: 55%; }
+  #field-errors, #payment-error { color: var(--danger); font-size: 13px; }
   .option-help { font-size: 11.5px; color: var(--muted); }
   .risky-badge {
     font-size: 10.5px;
@@ -260,7 +264,9 @@
   .clause-editor textarea { min-height: 140px; background: #fff; }
   .clause-editor .editor-actions { display: flex; gap: 8px; flex-wrap: wrap; }
   .clause-editor .hint { margin: 0; }
-  .clause-editor .core-warning {
+  .article-notices { user-select: none; }
+  .article-notices:empty { display: none; }
+  .clause-editor .core-warning, .article-notices > div {
     font-size: 12px;
     color: var(--warn-ink);
     background: var(--warn-bg);
@@ -283,6 +289,7 @@
   #doc-clauses-core { display: flex; flex-direction: column; gap: 4px; }
   .clause-core-item {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     font-size: 12.5px;
@@ -290,6 +297,7 @@
     padding: 3px 0;
   }
   .clause-core-item .lock { font-size: 11px; color: #9ca3af; }
+  .clause-core-item .option-help { flex-basis: 100%; }
 
   /* Clauses personnalisées */
   #custom-clauses { display: flex; flex-direction: column; gap: 10px; }
@@ -497,7 +505,7 @@
   @page { size: A4; margin: 12mm; }
   @media print {
     body { background: #fff; }
-    #toolbar, #editor, #apparence-bar { display: none !important; }
+    #toolbar, #editor, #apparence-bar, .article-notices { display: none !important; }
     #layout { display: block; padding: 0; }
     #sheet-wrap { display: block; }
     #sheet {
@@ -525,6 +533,7 @@
        cohérence dépend d'être sur une seule page ; les laisser filer sur la
        page suivante si besoin évite une page quasi vide. */
     #sheet { display: block; }
+    #sheet[data-incomplete] { display: none; }
     #sheet .foot { margin-top: 10px; padding-top: 8px; }
   }
 </style>
@@ -561,7 +570,7 @@
           <p id="logo-status" class="hint">Glisse-dépose une image ou clique pour choisir un fichier (redimensionné automatiquement, max 300 Ko).</p>
         </div>
         <label class="field">Nom / raison sociale
-          <input type="text" id="p-nom" placeholder="Kevin Tomas — Custom Digital Services">
+          <input type="text" id="p-nom" placeholder="Kevin Tomas · Custom Digital Services">
         </label>
         <div class="row">
           <label class="field">Statut juridique
@@ -605,8 +614,8 @@
     <!-- ===== Step 2 : Document + client ===== -->
     <div class="step-panel" data-panel="2">
       <div class="card">
-        <h2>Type de document</h2>
-        <div id="doc-choice"></div>
+        <h2 id="doc-choice-label">Type de document</h2>
+        <div id="doc-choice" role="radiogroup" aria-labelledby="doc-choice-label"></div>
       </div>
       <div class="card">
         <h2>Coordonnées du client</h2>
@@ -625,6 +634,7 @@
       </div>
       <div class="card" id="doc-fields-card" style="display:none">
         <h2>Détails du document</h2>
+        <div id="field-errors" role="alert" hidden></div>
         <div id="doc-fields"></div>
       </div>
       <div id="wizard-nav">
@@ -635,6 +645,7 @@
 
     <!-- ===== Step 3 : Clauses ===== -->
     <div class="step-panel" data-panel="3">
+      <div id="clause-notices" class="article-notices"></div>
       <div class="card">
         <h2>Clauses obligatoires</h2>
         <p class="hint">Toujours incluses dans le document (noyau légal), non retirables.</p>
@@ -658,7 +669,7 @@
       </div>
       <div class="card">
         <h2>Paramètres</h2>
-        <p class="hint">Réglages fins des clauses ci-dessus (délais, taux, montants…).</p>
+        <p class="hint">Ces réglages s’appliquent aux articles du modèle. / These settings apply to template articles.</p>
         <div id="doc-options"></div>
       </div>
       <div class="card">
@@ -705,6 +716,7 @@
         </div>
       </div>
     </div>
+    <div id="preview-notices" class="article-notices"></div>
     <div id="sheet-wrap">
       <div id="sheet"></div>
     </div>
@@ -754,7 +766,24 @@ const defaultState = {
 };
 
 let profile = Object.assign({}, defaultProfile, loadJSON(LS_PROFILE, {}));
-let state = Object.assign({}, defaultState, loadJSON(LS_STATE, {}));
+const draftKey = (id) => LS_STATE + ":" + id;
+const saved = loadJSON(LS_STATE, {});
+// Older saves kept the active draft at the root and all edited clauses in one map.
+if (saved.documentId && !saved.separateDrafts) {
+  const { step, documentId, drafts = {}, clauseOverrides = {}, ...active } = saved;
+  const { client, templateId, colorMode, customColor } = active;
+  for (const id of ["cgv", "prestation", "nda"]) {
+    const draft = id === documentId ? active : drafts[id];
+    const edits = Object.entries(clauseOverrides).filter(([key]) => key.startsWith(id + ":"));
+    if ((draft || edits.length) && !loadJSON(draftKey(id), null)) {
+      saveJSON(draftKey(id), { ...(draft || { client, templateId, colorMode, customColor }), clauseOverrides: Object.fromEntries(edits) });
+    }
+  }
+  saveJSON(LS_STATE, { step, documentId, separateDrafts: true });
+}
+const state = Object.assign({}, defaultState, saved.documentId
+  ? { step: saved.step ?? 1, documentId: saved.documentId, ...loadJSON(draftKey(saved.documentId), {}) }
+  : saved);
 state.client = Object.assign({}, defaultState.client, state.client || {});
 state.fields = state.fields || {};
 state.options = state.options || {};
@@ -784,7 +813,19 @@ function currentDocument() {
   return window.CONTRATS_TEMPLATES.documents[state.documentId] || null;
 }
 function persistProfile() { saveJSON(LS_PROFILE, profile); }
-function persistState() { saveJSON(LS_STATE, state); }
+function persistNavigation() {
+  const { step, documentId } = state;
+  saveJSON(LS_STATE, documentId ? { step, documentId, separateDrafts: true } : state);
+}
+function persistState(changes) {
+  const { step, documentId, templateId, colorMode, customColor, ...content } = state;
+  if (documentId) {
+    const key = draftKey(documentId);
+    const latest = loadJSON(key, { templateId, colorMode, customColor, ...content });
+    saveJSON(key, { ...latest, ...(changes || content) });
+  }
+  persistNavigation();
+}
 
 /* ---------- Migration v1 -> v2 (catalogue de clauses) ----------
    En v1, certaines options togglaient des sections entières du document
@@ -825,13 +866,30 @@ function renderStepper() {
     panel.classList.toggle("active", Number(panel.dataset.panel) === state.step);
   }
 }
-function goToStep(n) {
-  if (n === 3 && !state.documentId) {
-    alert("Choisis d'abord un type de document à l'étape 2.");
-    return;
+function validateFields(forExport = false) {
+  const doc = currentDocument();
+  if (!doc) {
+    goToStep(2);
+    alert("Choisis d'abord un type de document à l'étape 2. / Choose a document type in step 2 first.");
+    $("doc-choice").querySelector("input")?.focus();
+    return false;
   }
+  const missing = doc.fields.filter((f) => f.required && !String(state.fields[f.id] ?? "").trim()
+    && (f.id !== "prix" || (forExport && !hasOverride("prixPaiement"))));
+  const errors = $("field-errors");
+  errors.hidden = !missing.length;
+  errors.textContent = missing.length
+    ? "Champs obligatoires à remplir / Required fields missing : " + missing.map((f) => f.label).join(", ")
+    : "";
+  if (!missing.length) return true;
+  goToStep(2);
+  $("fld-" + missing[0].id).focus();
+  return false;
+}
+function goToStep(n) {
+  if (n === 3 && !validateFields()) return;
   state.step = n;
-  persistState();
+  persistNavigation();
   renderStepper();
 }
 document.querySelectorAll(".step-tab").forEach((tab) => {
@@ -1039,13 +1097,13 @@ $("tpl-picker").addEventListener("click", (e) => {
   const btn = e.target.closest(".tpl-btn");
   if (!btn) return;
   state.templateId = btn.dataset.tpl;
-  persistState();
+  persistState({ templateId: state.templateId });
   refreshTplPicker();
   renderPreview();
 });
 $("s-colormode").addEventListener("input", () => {
   state.colorMode = $("s-colormode").value;
-  persistState();
+  persistState({ colorMode: state.colorMode });
   refreshColorSwatches();
   renderPreview();
 });
@@ -1053,7 +1111,7 @@ $("s-customcolor").addEventListener("input", () => {
   state.colorMode = "custom";
   state.customColor = $("s-customcolor").value;
   $("s-colormode").value = "custom";
-  persistState();
+  persistState({ colorMode: state.colorMode, customColor: state.customColor });
   refreshColorSwatches();
   renderPreview();
 });
@@ -1064,7 +1122,7 @@ $("color-swatches").addEventListener("click", (e) => {
   state.customColor = btn.dataset.color;
   $("s-colormode").value = "custom";
   $("s-customcolor").value = btn.dataset.color;
-  persistState();
+  persistState({ colorMode: state.colorMode, customColor: state.customColor });
   refreshColorSwatches();
   renderPreview();
 });
@@ -1080,34 +1138,46 @@ function renderDocChoice() {
   host.innerHTML = "";
   for (const id of Object.keys(docs)) {
     const doc = docs[id];
-    const card = document.createElement("div");
+    const card = document.createElement("label");
     card.className = "doc-card" + (state.documentId === id ? " active" : "");
     card.dataset.docId = id;
-    card.innerHTML = `<span class="label">${escapeHtml(doc.label)}</span><span class="description">${escapeHtml(doc.description || "")}</span>`;
-    card.addEventListener("click", () => selectDocument(id));
+    card.innerHTML = `<span class="label"><input type="radio" name="document" value="${id}" ${state.documentId === id ? "checked" : ""}>${escapeHtml(doc.label)}</span><span class="description">${escapeHtml(doc.description || "")}</span>`;
+    card.querySelector("input").addEventListener("change", () => selectDocument(id));
     host.appendChild(card);
   }
 }
 function selectDocument(id) {
   if (state.documentId === id) return;
-  state.documentId = id;
-  state.fields = {};
-  state.options = {};
-  state.clauses = {};
-  state.customClauses = [];
+  const draft = loadJSON(draftKey(id), null);
+  if (draft) {
+    state.client = { ...defaultState.client };
+    state.templateId = defaultState.templateId;
+    state.colorMode = defaultState.colorMode;
+    state.customColor = defaultState.customColor;
+  }
+  Object.assign(state, { documentId: id, fields: {}, options: {}, clauses: {}, clauseOverrides: {}, customClauses: [] }, draft);
   const doc = currentDocument();
   if (doc) {
-    for (const f of (doc.fields || [])) state.fields[f.id] = "";
-    for (const o of (doc.options || [])) state.options[o.id] = o.default;
+    for (const f of (doc.fields || [])) state.fields[f.id] ??= "";
+    for (const o of (doc.options || [])) state.options[o.id] ??= o.default;
     for (const c of (doc.clauses || [])) {
-      if (!c.core) state.clauses[c.id] = c.default === true;
+      if (!c.core) state.clauses[c.id] ??= c.default === true;
     }
   }
-  persistState();
-  renderDocChoice();
+  migrateV1ClausesToV2();
+  if (draft) persistNavigation();
+  else persistState();
+  for (const card of $("doc-choice").children) {
+    card.classList.toggle("active", card.dataset.docId === id);
+  }
+  $("field-errors").hidden = true;
+  refreshDocxStatus();
+  clientToForm();
+  refreshAppearance();
   renderDocFields();
   renderDocOptions();
   renderClauses();
+  renderCustomClauses();
   renderDisclaimerBox();
   renderPreview();
 }
@@ -1128,7 +1198,7 @@ function formToClient() {
 for (const id of ["c-nom", "c-siren", "c-adresse", "c-representant"]) {
   $(id).addEventListener("input", () => {
     formToClient();
-    persistState();
+    persistState({ client: state.client });
     renderPreview();
   });
 }
@@ -1167,14 +1237,15 @@ function renderDocFields() {
   for (const f of doc.fields) {
     $("fld-" + f.id).addEventListener("input", (e) => {
       state.fields[f.id] = e.target.value;
-      persistState();
+      $("field-errors").hidden = true;
+      persistState({ fields: state.fields });
       renderPreview();
     });
   }
 }
 /* ---------- Step 3 : options de clauses ---------- */
 function optionControlHtml(o) {
-  const val = state.options[o.id];
+  const val = state.options[o.id] ?? o.default;
   if (o.type === "toggle") {
     return `<label class="switch">
       <input type="checkbox" id="opt-${o.id}" data-opt="${o.id}" ${val ? "checked" : ""}>
@@ -1196,6 +1267,15 @@ function isOptionActive(o, val) {
   if (o.type === "toggle") return val === true;
   return JSON.stringify(val) !== JSON.stringify(o.default);
 }
+function refreshPaymentControl() {
+  const delay = $("opt-delaiPaiement");
+  if (!delay) return;
+  const monthEnd = state.options.paymentMode === "monthEnd";
+  delay.disabled = monthEnd;
+  delay.min = 0;
+  delay.max = window.CONTRATS_TEMPLATES.paymentLimit(state.options);
+  delay.value = monthEnd ? 45 : state.options.delaiPaiement ?? 30;
+}
 function renderDocOptions() {
   const host = $("doc-options");
   const doc = currentDocument();
@@ -1208,22 +1288,25 @@ function renderDocOptions() {
     return `
     <div class="option-row" data-option-row="${o.id}">
       <div class="option-head">
-        <span class="label">${escapeHtml(o.label)}${o.risky ? ' <span class="risky-badge">Clause à risque</span>' : ""}</span>
+        <label class="label" for="opt-${o.id}">${escapeHtml(o.label)}${o.risky ? ' <span class="risky-badge">Clause à risque</span>' : ""}</label>
         ${optionControlHtml(o)}
       </div>
       ${o.help ? `<span class="option-help">${escapeHtml(o.help)}</span>` : ""}
+      ${o.id === "delaiPaiement" ? '<div id="payment-error" role="alert" hidden></div>' : ""}
       ${o.risky && o.warning ? `<div class="option-warning${active ? " show" : ""}" data-warning="${o.id}">${escapeHtml(o.warning)}</div>` : ""}
     </div>`;
   }).join("");
+  refreshPaymentControl();
   for (const o of doc.options) {
     const el = $("opt-" + o.id);
     el.addEventListener(o.type === "toggle" ? "change" : "input", () => {
       let val;
       if (o.type === "toggle") val = el.checked;
-      else if (o.type === "number") val = Number(el.value);
+      else if (o.type === "number") val = o.id === "delaiPaiement" && el.value === "" ? "" : Number(el.value);
       else val = el.value;
       state.options[o.id] = val;
-      persistState();
+      if (o.id === "paymentMode") refreshPaymentControl();
+      persistState({ options: state.options });
       const warnEl = document.querySelector(`[data-warning="${o.id}"]`);
       if (warnEl) warnEl.classList.toggle("show", isOptionActive(o, val));
       renderPreview();
@@ -1280,7 +1363,7 @@ function renderClauseGroup(containerId, list) {
   for (const c of list) {
     $("clause-" + c.id).addEventListener("change", (e) => {
       state.clauses[c.id] = e.target.checked;
-      persistState();
+      persistState({ clauses: state.clauses });
       const warnEl = document.querySelector(`[data-clause-warning="${c.id}"]`);
       if (warnEl) warnEl.classList.toggle("show", e.target.checked);
       const editBtn = document.querySelector(`[data-clause-edit="${c.id}"]`);
@@ -1304,7 +1387,7 @@ function renderClauses() {
   const included = doc.clauses.filter((c) => !c.core && c.default === true);
   const optional = doc.clauses.filter((c) => !c.core && c.default === false);
   $("doc-clauses-core").innerHTML = core.length
-    ? core.map((c) => `<div class="clause-core-item" data-clause-row="${c.id}">${escapeHtml(c.label)}<span class="lock">— incluse</span>${hasOverride(c.id) ? ' <span class="edited-badge">Modifiée</span>' : ""}<button type="button" class="small edit-clause" data-clause-edit="${c.id}">Modifier</button></div>`).join("")
+    ? core.map((c) => `<div class="clause-core-item" data-clause-row="${c.id}">${escapeHtml(c.label)}<span class="lock">· incluse</span>${hasOverride(c.id) ? ' <span class="edited-badge">Modifiée</span>' : ""}<button type="button" class="small edit-clause" data-clause-edit="${c.id}">Modifier</button>${c.help ? `<span class="option-help">${escapeHtml(c.help)}</span>` : ""}</div>`).join("")
     : '<p class="hint">Aucune.</p>';
   renderClauseGroup("doc-clauses-included", included);
   renderClauseGroup("doc-clauses-optional", optional);
@@ -1324,12 +1407,18 @@ function findClauseInCatalog(clauseId) {
   if (!doc || !Array.isArray(doc.clauses)) return null;
   return doc.clauses.find((c) => c.id === clauseId) || null;
 }
+function resetClause(clauseId) {
+  delete state.clauseOverrides[overrideKey(clauseId)];
+  persistState({ clauseOverrides: state.clauseOverrides });
+  renderClauses();
+  renderPreview();
+}
 function openClauseEditor(row, clauseId) {
+  if (clauseId === paymentClauseId() && !validatePayment()) return;
   closeClauseEditors();
   const cat = findClauseInCatalog(clauseId);
   const key = overrideKey(clauseId);
-  const current = (state.clauseOverrides || {})[key];
-  const original = originalClauseText(clauseId);
+  const current = state.clauseOverrides[key];
   const editor = document.createElement("div");
   editor.className = "clause-editor";
   editor.innerHTML = `
@@ -1341,25 +1430,19 @@ function openClauseEditor(row, clauseId) {
       <button type="button" data-editor-reset ${typeof current === "string" ? "" : "disabled"}>Rétablir le texte d'origine</button>
       <button type="button" data-editor-close>Fermer</button>
     </div>`;
-  editor.querySelector("[data-editor-text]").value =
-    typeof current === "string" && current.trim() !== "" ? current : original;
+  const area = editor.querySelector("[data-editor-text]");
+  area.value = hasOverride(clauseId) ? current : originalClauseText(clauseId);
+  const initialText = area.value;
   editor.querySelector("[data-editor-apply]").addEventListener("click", () => {
-    const txt = editor.querySelector("[data-editor-text]").value;
-    if (txt.trim() === "" || txt.trim() === original.trim()) {
-      delete state.clauseOverrides[key];
-    } else {
-      state.clauseOverrides[key] = txt;
-    }
-    persistState();
+    const txt = area.value;
+    if (txt === initialText) return renderClauses();
+    if (!txt.trim() || txt === originalClauseText(clauseId)) return resetClause(clauseId);
+    state.clauseOverrides[key] = txt;
+    persistState({ clauseOverrides: state.clauseOverrides });
     renderClauses();
     renderPreview();
   });
-  editor.querySelector("[data-editor-reset]").addEventListener("click", () => {
-    delete state.clauseOverrides[key];
-    persistState();
-    renderClauses();
-    renderPreview();
-  });
+  editor.querySelector("[data-editor-reset]").addEventListener("click", () => resetClause(clauseId));
   editor.querySelector("[data-editor-close]").addEventListener("click", () => editor.remove());
   row.insertAdjacentElement("afterend", editor);
 }
@@ -1368,7 +1451,8 @@ function wireClauseEditors() {
     btn.addEventListener("click", () => {
       const clauseId = btn.getAttribute("data-clause-edit");
       const row = btn.closest("[data-clause-row]");
-      openClauseEditor(row, clauseId);
+      const parent = { exclusivite: "independance", horairesImposes: "independance", reciproque: "parties" };
+      openClauseEditor(row, parent[clauseId] || clauseId);
     });
   });
 }
@@ -1393,21 +1477,21 @@ function renderCustomClauses() {
   host.querySelectorAll('[data-custom-field="title"]').forEach((input, i) => {
     input.addEventListener("input", () => {
       state.customClauses[i].title = input.value;
-      persistState();
+      persistState({ customClauses: state.customClauses });
       renderPreview();
     });
   });
   host.querySelectorAll('[data-custom-field="text"]').forEach((textarea, i) => {
     textarea.addEventListener("input", () => {
       state.customClauses[i].text = textarea.value;
-      persistState();
+      persistState({ customClauses: state.customClauses });
       renderPreview();
     });
   });
   host.querySelectorAll("[data-custom-remove]").forEach((btn, i) => {
     btn.addEventListener("click", () => {
       state.customClauses.splice(i, 1);
-      persistState();
+      persistState({ customClauses: state.customClauses });
       renderCustomClauses();
       renderPreview();
     });
@@ -1415,7 +1499,7 @@ function renderCustomClauses() {
 }
 $("btn-add-custom-clause").addEventListener("click", () => {
   state.customClauses.push({ title: "", text: "" });
-  persistState();
+  persistState({ customClauses: state.customClauses });
   renderCustomClauses();
   renderPreview();
 });
@@ -1456,19 +1540,12 @@ function buildDataObject() {
    les paragraphes de la section (le titre et la numérotation restent
    gérés par le catalogue). */
 function overrideKey(clauseId) { return state.documentId + ":" + clauseId; }
-function splitParagraphs(text) {
-  return String(text).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-}
 function applyClauseOverrides(out) {
-  const ov = state.clauseOverrides || {};
   let edited = false;
   for (const s of out.sections) {
-    if (!s.clauseId || String(s.clauseId).startsWith("custom-")) continue;
-    const txt = ov[overrideKey(s.clauseId)];
-    if (typeof txt === "string" && txt.trim() !== "") {
-      s.paragraphs = splitParagraphs(txt);
-      edited = true;
-    }
+    if (!hasOverride(s.clauseId)) continue;
+    s.paragraphs = state.clauseOverrides[overrideKey(s.clauseId)].split(/\n\s*\n/);
+    edited = true;
   }
   if (edited && Array.isArray(out.footerMentions)) {
     out.footerMentions.push("Certaines clauses ont été modifiées par l'utilisateur.");
@@ -1476,20 +1553,72 @@ function applyClauseOverrides(out) {
   return out;
 }
 function buildDocumentOutput(doc) {
-  return applyClauseOverrides(doc.build(buildDataObject()));
+  const data = buildDataObject();
+  if (hasOverride(paymentClauseId()) && window.CONTRATS_TEMPLATES.paymentError(data.options)) delete data.options.delaiPaiement;
+  const out = applyClauseOverrides(doc.build(data));
+  if (state.options.commercialParties === "yes" && !hasOverride("droitApplicable")) {
+    const jurisdiction = out.sections.find((s) => s.clauseId === "droitApplicable");
+    jurisdiction.bold = true;
+  }
+  return out;
 }
 function originalClauseText(clauseId) {
   const doc = currentDocument();
   if (!doc) return "";
   try {
-    const out = doc.build(buildDataObject());
-    const s = out.sections.find((x) => x.clauseId === clauseId);
-    return s ? s.paragraphs.join("\n\n") : "";
+    const data = buildDataObject();
+    if (window.CONTRATS_TEMPLATES.paymentError(data.options)) {
+      if (clauseId === paymentClauseId()) return "";
+      delete data.options.delaiPaiement;
+    }
+    const section = doc.build(data).sections.find((s) => s.clauseId === clauseId);
+    return section ? section.paragraphs.join("\n\n") : "";
   } catch (_err) {
     return "";
   }
 }
 
+function paymentClauseId() {
+  return state.documentId === "cgv" ? "conditionsReglement" : "prixPaiement";
+}
+function validatePayment() {
+  if (hasOverride(paymentClauseId()) || !window.CONTRATS_TEMPLATES.paymentError(state.options)) return true;
+  goToStep(3);
+  $("opt-delaiPaiement").focus();
+  return false;
+}
+function validateExport() {
+  return validateFields(true) && validatePayment();
+}
+function renderArticleNotices(doc, paymentWarning) {
+  const edited = doc.clauses.filter((c) => hasOverride(c.id));
+  const html = edited.map(({ id, label }) => {
+    const text = state.clauseOverrides[overrideKey(id)];
+    const details = [];
+    if (/L441-1\b/i.test(text)) details.push("Ancienne référence à l’article L441-1. / Previous reference to Article L441-1.");
+    if (/exclut toute application des dispositions protectrices du droit de la consommation/i.test(text))
+      details.push("Exclusion totale du droit de la consommation. / Blanket exclusion of consumer law.");
+    if (/compétence exclusive est attribuée/i.test(text) && !text.includes(originalClauseText("droitApplicable")))
+      details.push("Ancienne clause de compétence à vérifier. / Review the previous jurisdiction clause.");
+    const provider = id === "parties" && text.match(/entre ([^\n]+?), (?:micro-entrepreneur|entrepreneur individuel), immatriculé/i);
+    if (provider && !/\bEI\b|\bentrepreneur\s+individuel\b/i.test(provider[1]))
+      details.push("Vérifiez la mention EI. / Check the EI designation.");
+    if (id === "prixPaiement" && String(state.fields.prix ?? "").trim() &&
+        !(text.match(/\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d+)?/g) || []).some((value) => Number(value.replace(/\s/g, "").replace(",", ".")) === Number(state.fields.prix)))
+      details.push("Prix du formulaire absent du texte. / The form price is missing from this article.");
+    if (id === paymentClauseId() && paymentWarning) details.push(paymentWarning);
+    return '<div><strong>' + escapeHtml(label) + "</strong><br>" +
+      "Cet article est personnalisé : il ne suit plus les champs du formulaire ni les options. Relisez-le avant d'exporter. " +
+      "This article is customized. Changes to form fields and options no longer update it. Review it before exporting. " +
+      details.join(" ") + ' <button type="button" class="small" data-restore="' + id + '">Rétablir le modèle / Restore template</button></div>';
+  }).join("");
+  for (const host of [$("clause-notices"), $("preview-notices")]) {
+    host.innerHTML = html;
+    for (const { id } of edited) {
+      host.querySelector('[data-restore="' + id + '"]').addEventListener("click", () => resetClause(id));
+    }
+  }
+}
 function renderPreview() {
   const sheet = $("sheet");
   if (!templatesReady()) {
@@ -1499,6 +1628,17 @@ function renderPreview() {
   const doc = currentDocument();
   if (!doc) {
     sheet.innerHTML = '<div class="empty-msg">Choisis un type de document à l\'étape 2 pour afficher l\'aperçu.</div>';
+    return;
+  }
+  const error = window.CONTRATS_TEMPLATES.paymentError(state.options);
+  const message = error ? `${escapeHtml(error)} <a href="https://entreprendre.service-public.gouv.fr/vosdroits/F23211" target="_blank" rel="noopener noreferrer">Service Public</a>` : "";
+  renderArticleNotices(doc, message);
+  const warning = $("payment-error");
+  const blocked = error && !hasOverride(paymentClauseId());
+  if (warning) warning.hidden = !blocked;
+  if (blocked) {
+    if (warning) warning.innerHTML = message;
+    sheet.innerHTML = `<div class="empty-msg">${message}</div>`;
     return;
   }
   let out;
@@ -1517,7 +1657,7 @@ function renderPreview() {
     <div class="parties">
       <div class="party">
         <div class="label">Prestataire</div>
-        <div class="name">${escapeHtml(profile.nom) || "Nom du prestataire"}</div>
+        <div class="name">${escapeHtml(window.CONTRATS_TEMPLATES.providerName(profile)) || "Nom du prestataire"}</div>
         <div class="lines">${escapeHtml(profile.adresse)}${profile.siren ? "\nSIREN : " + escapeHtml(profile.siren) : ""}</div>
       </div>
       <div class="party">
@@ -1529,7 +1669,7 @@ function renderPreview() {
   const sectionsHtml = out.sections.map((s) => `
     <section class="article">
       <h3>${escapeHtml(s.heading)}</h3>
-      ${(s.paragraphs || []).map((p) => `<p>${escapeHtml(p)}</p>`).join("")}
+      ${(s.paragraphs || []).map((p) => s.bold ? `<p><strong>${escapeHtml(p)}</strong></p>` : `<p>${escapeHtml(p)}</p>`).join("")}
     </section>`).join("");
   const footerMentions = Array.isArray(out.footerMentions) ? out.footerMentions : [];
   sheet.className = "tpl-" + (state.templateId || "classique");
@@ -1547,7 +1687,7 @@ function renderPreview() {
     </div>`;
   sheet.innerHTML = `
     ${headerHtml}
-    ${partiesHtml}
+    ${window.CONTRATS_TEMPLATES.documentText(partiesHtml)}
     ${sectionsHtml}
     <div class="foot">
       ${footerMentions.map(escapeHtml).join(" · ")}
@@ -1556,7 +1696,15 @@ function renderPreview() {
   `;
 }
 /* ---------- Export : impression / PDF ---------- */
-$("btn-print").addEventListener("click", () => window.print());
+$("btn-print").addEventListener("click", () => {
+  if (validateExport()) window.print();
+});
+window.addEventListener("beforeprint", () => {
+  $("sheet").toggleAttribute("data-incomplete", !validateExport());
+});
+document.addEventListener("copy", (event) => {
+  if (window.getSelection()?.containsNode($("sheet"), true) && !validateExport()) event.preventDefault();
+});
 
 /* ---------- Export : DOCX ----------
    Génère un .docx via la lib dolanmiu/docx (window.docx, vendorée localement
@@ -1610,11 +1758,11 @@ async function buildDocxBlob(doc, out) {
   function partyCell(label, name, lines) {
     const children = [
       new Paragraph({ children: [new TextRun({ text: label, bold: true, size: 16, color: "6B7280" })] }),
-      new Paragraph({ children: [new TextRun({ text: name || "", bold: true })] })
+      new Paragraph({ children: [new TextRun({ text: window.CONTRATS_TEMPLATES.documentText(name || ""), bold: true })] })
     ];
     for (const line of lines) {
       if (!line) continue;
-      children.push(...docxLinesToParagraphs(line, TextRun, Paragraph));
+      children.push(...docxLinesToParagraphs(window.CONTRATS_TEMPLATES.documentText(line), TextRun, Paragraph));
     }
     return new TableCell({
       width: { size: 50, type: WidthType.PERCENTAGE },
@@ -1629,7 +1777,7 @@ async function buildDocxBlob(doc, out) {
     rows: [
       new TableRow({
         children: [
-          partyCell("PRESTATAIRE", profile.nom, [
+          partyCell("PRESTATAIRE", window.CONTRATS_TEMPLATES.providerName(profile), [
             profile.adresse,
             profile.siren ? "SIREN : " + profile.siren : null
           ]),
@@ -1680,7 +1828,7 @@ async function buildDocxBlob(doc, out) {
       children.push(new Paragraph({
         alignment: AlignmentType.JUSTIFIED,
         spacing: { after: 120 },
-        children: [new TextRun({ text: paragraph })]
+        children: [new TextRun({ text: paragraph, bold: section.bold })]
       }));
     }
   }
@@ -1701,18 +1849,19 @@ async function buildDocxBlob(doc, out) {
   return Packer.toBlob(wordDoc);
 }
 
+function refreshDocxStatus() {
+  $("docx-status").textContent = typeof window.docx === "undefined"
+    ? "Export DOCX indisponible / DOCX export unavailable (docx.min.js)." : "";
+}
 $("btn-docx").addEventListener("click", async () => {
+  if (!validateExport()) return;
   const status = $("docx-status");
   const button = $("btn-docx");
   if (typeof window.docx === "undefined") {
-    status.textContent = "Export DOCX disponible à l'étape suivante du build (docx.min.js non chargé).";
+    refreshDocxStatus();
     return;
   }
   const doc = currentDocument();
-  if (!doc) {
-    status.textContent = "Choisis d'abord un type de document à l'étape 2.";
-    return;
-  }
   let out;
   try {
     out = buildDocumentOutput(doc);
@@ -1744,25 +1893,27 @@ $("btn-docx").addEventListener("click", async () => {
 });
 
 /* ---------- Initialisation ---------- */
+function refreshAppearance() {
+  $("s-colormode").value = state.colorMode || "auto";
+  $("s-customcolor").value = state.customColor || "#1d4ed8";
+  refreshTplPicker();
+  refreshColorSwatches();
+}
 profileToForm();
 refreshLogoThumb();
-$("s-colormode").value = state.colorMode || "auto";
-$("s-customcolor").value = state.customColor || "#1d4ed8";
-refreshTplPicker();
-refreshColorSwatches();
+refreshAppearance();
 clientToForm();
 migrateV1ClausesToV2();
 renderStepper();
 renderDocChoice();
 renderDocFields();
+if (state.step === 3) validateFields();
 renderDocOptions();
 renderClauses();
 renderCustomClauses();
 renderDisclaimerBox();
 renderPreview();
-if (typeof window.docx === "undefined") {
-  $("docx-status").textContent = "Export DOCX disponible à l'étape suivante du build (docx.min.js non chargé).";
-}
+refreshDocxStatus();
 
 });
 </script>
