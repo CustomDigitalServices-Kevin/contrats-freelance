@@ -1,5 +1,7 @@
 # Générateur de contrats freelance
 
+Comment fonctionne l'outil : [article en français](https://www.custom-digital-services.com/blog/generateur-contrats-clauses-docx-navigateur/?utm_source=github&utm_medium=readme&utm_campaign=contrats-freelance) · How it works: [English article](https://www.custom-digital-services.com/en-us/blog/generateur-contrats-clauses-docx-navigateur/?utm_source=github&utm_medium=readme&utm_campaign=contrats-freelance)
+
 Générateur de **CGV**, **contrats de prestation de services** et **NDA** (accords de
 confidentialité) en droit français, pour les relations **entre professionnels
 (B2B)**. Trois fichiers à conserver ensemble, **100 % local, hors ligne, sans compte et sans envoi de
@@ -161,4 +163,7 @@ Double licence :
 - **Contenu des clauses** (`clauses.js`, textes juridiques des modèles) : licence
   **[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr)**.
 
-Développé par Kevin Tomas / Custom Digital Services.
+## À propos
+
+Conçu et maintenu par [Kevin Tomas](https://www.custom-digital-services.com/?utm_source=github&utm_medium=readme&utm_campaign=contrats-freelance), consultant freelance Power Platform et IA Microsoft (Custom Digital Services).
+Essayer en ligne : [www.custom-digital-services.com/outils/contrats](https://www.custom-digital-services.com/outils/contrats/?utm_source=github&utm_medium=readme&utm_campaign=contrats-freelance). Autres outils gratuits : [www.custom-digital-services.com/outils](https://www.custom-digital-services.com/outils/?utm_source=github&utm_medium=readme&utm_campaign=contrats-freelance)
